@@ -37,5 +37,10 @@
     "@types/node": "^22.9.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@warriorteam/zalo-personal": {
+      "sharp": "0.35.6"
+    }
   }
 }
