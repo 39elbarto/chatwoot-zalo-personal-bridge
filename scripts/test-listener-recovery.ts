@@ -1,5 +1,6 @@
 import assert from "assert";
 import {
+  authenticateWithRecovery,
   ListenerRecoveryTimer,
   ListenerRecoveryWatchdog,
   resolveListenerRecoveryTimeout,
@@ -33,7 +34,28 @@ function runActiveTimers(scheduled: ScheduledTimer[]) {
   }
 }
 
-function main() {
+async function main() {
+  const waits: number[] = [];
+  const wait = async (ms: number) => { waits.push(ms); };
+  const failures = [
+    new TypeError("fetch failed"),
+    Object.assign(new Error(), { cause: Object.assign(new Error(), { code: "EAI_AGAIN" }) }),
+    Object.assign(new Error(), { name: "ZaloApiFetchTimeoutError" }),
+    ...Array.from({ length: 4 }, () => Object.assign(new Error(), { code: "ECONNRESET" })),
+  ];
+  const uid = await authenticateWithRecovery(async () => {
+    if (failures.length) throw failures.shift();
+    return "expected";
+  }, wait);
+  assert.strictEqual(uid, "expected");
+  assert.deepStrictEqual(waits, [15000, 30000, 60000, 120000, 240000, 300000, 300000]);
+  for (const error of [new Error("invalid credentials"), new TypeError("bad config")]) {
+    await assert.rejects(authenticateWithRecovery(async () => { throw error; }, async () => {
+      assert.fail("non-network errors must not retry");
+    }), error);
+  }
+  assert.strictEqual(await authenticateWithRecovery(async () => null, wait), null);
+
   assert.strictEqual(resolveListenerRecoveryTimeout(undefined), 90_000);
   assert.strictEqual(resolveListenerRecoveryTimeout(" 120000 "), 120_000);
   for (const invalid of ["0", "9999", "900001", "12.5", "invalid", "Infinity"]) {

@@ -134,3 +134,38 @@ export class ListenerRecoveryWatchdog {
     }
   }
 }
+
+const networkCodes = new Set([
+  "EAI_AGAIN", "ENOTFOUND", "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT",
+  "ENETUNREACH", "EHOSTUNREACH", "EPIPE", "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET",
+]);
+
+function isNetworkFailure(error: unknown): boolean {
+  if (error instanceof TypeError && error.message === "fetch failed") return true;
+  if (error instanceof Error && error.name === "ZaloApiFetchTimeoutError") return true;
+  for (let depth = 0; depth < 4 && error instanceof Error; depth++) {
+    const current = error as Error & { code?: string; cause?: unknown };
+    if (current.code && networkCodes.has(current.code)) return true;
+    error = current.cause;
+  }
+  return false;
+}
+
+// Only retry startup reads. Never wrap message delivery or account validation.
+export async function authenticateWithRecovery(
+  authenticate: () => Promise<string | null>,
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+): Promise<string | null> {
+  let delayMs = 15_000;
+  for (;;) {
+    try {
+      return await authenticate();
+    } catch (error) {
+      if (!isNetworkFailure(error)) throw error;
+      console.warn("[zalo-auth] network unavailable", { retryInMs: delayMs });
+      await wait(delayMs);
+      delayMs = Math.min(delayMs * 2, 300_000);
+    }
+  }
+}
