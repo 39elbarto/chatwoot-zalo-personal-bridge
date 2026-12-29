@@ -8,7 +8,7 @@ import { contentKey } from "./messageKeys";
 import { MessageMapStore } from "./messageMapStore";
 import { MappingAwareMap, RecallCoordinator } from "./recallCoordinator";
 import { RuntimeStatus, resolveAccountIdentityState } from "./runtimeStatus";
-import { ListenerRecoveryWatchdog, resolveListenerRecoveryTimeout } from "./listenerRecovery";
+import { authenticateWithRecovery, ListenerRecoveryWatchdog, resolveListenerRecoveryTimeout } from "./listenerRecovery";
 import {
   normalizeActionlistSystemMessage,
   normalizeCalltimeSystemMessage,
@@ -476,7 +476,7 @@ async function bootstrap() {
 
   let actualSelfUid: string | null = null;
   try {
-    actualSelfUid = await zaloClient.authenticate();
+    actualSelfUid = await authenticateWithRecovery(() => zaloClient.authenticate());
   } catch (err) {
     runtimeStatus.setError("authentication_failed");
     console.error("[zalo-personal-bridge] startup blocked", { category: "authentication_failed" });
@@ -1432,6 +1432,7 @@ async function bootstrap() {
     console.log("[zalo-personal-bridge] ready", { accountState });
   } catch (err) {
     runtimeStatus.setError("listener_start_failed");
+    listenerRecovery.unavailable("error");
     console.error("[zalo-personal-bridge] startup blocked", { category: "listener_start_failed" });
   }
 }
